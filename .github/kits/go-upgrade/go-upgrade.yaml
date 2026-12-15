@@ -16,7 +16,7 @@ version: "1.0.0"
 
 args:
   goVersion:
-    default: "1.27.4"
+    default: "1.26.11"
     pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
     description: Go toolchain release to install, without the "go" prefix
     buildArg: GO_VERSION
