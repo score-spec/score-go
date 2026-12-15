@@ -1,0 +1,47 @@
+# syntax=docker/sandbox-kit:3
+# yaml-language-server: $schema=https://raw.githubusercontent.com/docker/sandbox-kit-spec/main/schema/kit.schema.json
+#
+# Sandbox Kit used by .github/workflows/upgrade-go-version.yaml.
+# Overlays the requested Go toolchain onto the shell workload.
+schemaVersion: "3"
+displayName: score-go Go upgrade
+description: >-
+  Go toolchain at the requested version, plus egress to the Go module proxy
+  for upgrading Go and the Go dependencies of score-go.
+sourceUrl: https://github.com/score-spec/score-go
+licenses: [Apache-2.0]
+
+kind: mixin
+version: "1.0.0"
+
+args:
+  goVersion:
+    default: "1.27.4"
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+    description: Go toolchain release to install, without the "go" prefix
+    buildArg: GO_VERSION
+
+provides:
+  - "go@${{ kit.args.goVersion }}"
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@2
+    config:
+      runtime:
+        allow:
+          - proxy.golang.org
+          - sum.golang.org
+          - storage.googleapis.com
+
+  - type: com.docker.sandbox/agent-context@2
+    optional: true
+    config:
+      content: |
+        ## score-go Go upgrade
+
+        Go ${{ kit.args.goVersion }} is installed in /usr/local/go. Run with
+        GOTOOLCHAIN=local so Go never tries to download another toolchain.
+
+        Egress is limited to the Go module proxy, checksum database and
+        storage.googleapis.com. Check `sbx policy log` on the host if a
+        network request is denied.
