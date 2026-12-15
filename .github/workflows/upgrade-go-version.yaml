@@ -20,11 +20,10 @@ jobs:
       GO_LANG_VERSION: ${{ github.event.inputs.go-version }}
       GO_VERSION: ${{ github.event.inputs.go-toolchain-version }}
       SANDBOX: upgrade-go
-      SBX_DEBUG_DIR: ${{ runner.temp }}/sbx-debug
     steps:
       - name: validate inputs
         run: |
-          mkdir -p "${SBX_DEBUG_DIR}"
+          mkdir -p "${RUNNER_TEMP}/sbx-debug"
           echo "${GO_LANG_VERSION}" | grep -Eq '^[0-9]+\.[0-9]+$' || { echo "::error::invalid go-version: ${GO_LANG_VERSION}"; exit 1; }
           echo "${GO_VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::invalid go-toolchain-version: ${GO_VERSION}"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,7 +54,7 @@ jobs:
           sbx kit validate ./.github/kits/go-upgrade --kit-arg "goVersion=${GO_VERSION}"
           sbx create --no-input --name "${SANDBOX}" shell \
             --kit ./.github/kits/go-upgrade --kit-arg "goVersion=${GO_VERSION}" \
-            "${GITHUB_WORKSPACE}" 2>&1 | tee "${SBX_DEBUG_DIR}/create.log"
+            "${GITHUB_WORKSPACE}" 2>&1 | tee "${RUNNER_TEMP}/sbx-debug/create.log"
       - name: go get all (in sandbox)
         run: |
           sbx exec --no-input -w "${GITHUB_WORKSPACE}" \
@@ -72,12 +71,12 @@ jobs:
               go build ./...
               go vet ./...
               go test ./...
-            ' 2>&1 | tee "${SBX_DEBUG_DIR}/go.log"
+            ' 2>&1 | tee "${RUNNER_TEMP}/sbx-debug/go.log"
       - name: collect sbx diagnostics
         if: failure()
         run: |
-          mkdir -p "${SBX_DEBUG_DIR}"
-          cd "${SBX_DEBUG_DIR}"
+          mkdir -p "${RUNNER_TEMP}/sbx-debug"
+          cd "${RUNNER_TEMP}/sbx-debug"
           sbx policy log "${SANDBOX}" --limit 0 > policy-log.txt 2>&1 || true
           sbx policy log "${SANDBOX}" --limit 0 --json > policy-log.json 2>&1 || true
           sbx policy ls > policy-ls.txt 2>&1 || true
@@ -111,7 +110,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbx-debug
-          path: ${{ env.SBX_DEBUG_DIR }}
+          path: ${{ runner.temp }}/sbx-debug
           retention-days: 7
       - name: remove sandbox
         if: always()
