@@ -40,6 +40,15 @@ func (m *WorkloadMetadata) UnmarshalYAML(unmarshal func(interface{}) error) erro
 	return nil
 }
 
+func (m *ResourceParams) UnmarshalYAML(unmarshal func(interface{}) error) error {
+	var out map[string]interface{}
+	if err := unmarshal(&out); err != nil {
+		return err
+	}
+	*m = ResourceParams(out)
+	return nil
+}
+
 // findIPowerSuffix is used in ParseResourceLimits to parse memory units.
 func findIPowerSuffix(raw string, suffi []string, base int64) (suffix string, m int64) {
 	m = 1

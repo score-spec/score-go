@@ -358,6 +358,93 @@ resources:
 	assert.Equal(t, score.ResourceMetadata{"annotations": map[string]interface{}{"acme.org/x": "b"}}, state.Workloads["example"].Spec.Resources["eg"].Metadata)
 }
 
+func TestEncodeDecodeParams_yaml(t *testing.T) {
+	state := new(State[NoExtras, NoExtras, NoExtras])
+	state = mustAddWorkload(t, state, `
+apiVersion: score.dev/v1b1
+metadata:
+  name: example
+containers:
+  main:
+    image: nginx
+resources:
+  db:
+    type: postgres
+  eg:
+    type: example
+    params:
+      data:
+        host: ${resources.db.host}
+      items:
+        - name: a
+`)
+	raw, err := yaml.Marshal(state)
+	assert.NoError(t, err)
+	state = new(State[NoExtras, NoExtras, NoExtras])
+	assert.NoError(t, yaml.Unmarshal(raw, &state))
+	assert.Equal(t, score.ResourceParams{
+		"data":  map[string]interface{}{"host": "${resources.db.host}"},
+		"items": []interface{}{map[string]interface{}{"name": "a"}},
+	}, state.Workloads["example"].Spec.Resources["eg"].Params)
+
+	uids, err := state.GetSortedResourceUids()
+	assert.NoError(t, err)
+	assert.Equal(t, []ResourceUid{"postgres.default#example.db", "example.default#example.eg"}, uids)
+
+	state, err = state.WithPrimedResources()
+	require.NoError(t, err)
+	params, err := Substitute(state.Resources["example.default#example.eg"].Params, func(ref string) (string, error) {
+		assert.Equal(t, "resources.db.host", ref)
+		return "db.example.com", nil
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]interface{}{
+		"data":  map[string]interface{}{"host": "db.example.com"},
+		"items": []interface{}{map[string]interface{}{"name": "a"}},
+	}, params)
+}
+
+func TestEncodeDecodeSharedParams_yaml(t *testing.T) {
+	state := new(State[NoExtras, NoExtras, NoExtras])
+	state = mustAddWorkload(t, state, `
+apiVersion: score.dev/v1b1
+metadata:
+  name: web
+containers:
+  main:
+    image: nginx
+resources:
+  eg:
+    type: example
+    id: shared
+    params:
+      data:
+        color: blue
+      items:
+        - name: a
+`)
+	raw, err := yaml.Marshal(state)
+	assert.NoError(t, err)
+	state = new(State[NoExtras, NoExtras, NoExtras])
+	assert.NoError(t, yaml.Unmarshal(raw, &state))
+
+	// A workload from a Score file holds plain nested maps, as returned by loader.MapSpec.
+	id := "shared"
+	state, err = state.WithWorkload(&score.Workload{
+		Metadata: score.WorkloadMetadata{"name": "api"},
+		Resources: map[string]score.Resource{
+			"eg": {Type: "example", Id: &id, Params: score.ResourceParams{
+				"data":  map[string]interface{}{"color": "blue"},
+				"items": []interface{}{map[string]interface{}{"name": "a"}},
+			}},
+		},
+	}, nil, NoExtras{})
+	require.NoError(t, err)
+	state, err = state.WithPrimedResources()
+	require.NoError(t, err)
+	assert.Len(t, state.Resources, 1)
+}
+
 func TestGetSortedResourceUids(t *testing.T) {
 
 	t.Run("empty", func(t *testing.T) {
