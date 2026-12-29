@@ -16,6 +16,7 @@ package uriget
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -30,10 +31,32 @@ func ExampleGetFile_local() {
 	buff, err := GetFile(context.Background(), "../README.md")
 	fmt.Println(len(buff) > 0, err)
 	_, err = GetFile(context.Background(), "./does/not/exist.txt")
-	fmt.Println(err)
+	fmt.Println(errors.Is(err, os.ErrNotExist))
 	// Output:
 	// true <nil>
-	// open ./does/not/exist.txt: no such file or directory
+	// true
+}
+
+func TestGetFile_AbsolutePath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "patch template.yaml")
+	if err := os.WriteFile(path, []byte("hello"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	content, err := GetFile(t.Context(), filepath.ToSlash(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != "hello" {
+		t.Errorf("expected content 'hello', got %q", content)
+	}
+}
+
+func TestGetFiles_UnknownScheme(t *testing.T) {
+	// A one-letter URL scheme must not be mistaken for a Windows drive.
+	_, err := GetFiles(t.Context(), "x://example.com/file.yaml")
+	if err == nil || !strings.Contains(err.Error(), "unsupported scheme 'x'") {
+		t.Fatalf("expected unsupported scheme error, got %v", err)
+	}
 }
 
 func TestGetStdinFile(t *testing.T) {
@@ -268,14 +291,22 @@ func TestGetFiles_NonExistentPath(t *testing.T) {
 }
 
 func TestGetFiles_DirectoryWithFileScheme(t *testing.T) {
-	td := t.TempDir()
+	td := filepath.Join(t.TempDir(), "templates #1")
+	if err := os.Mkdir(td, 0755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(td, "a.yaml"), []byte("aaa"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(td, "b.yaml"), []byte("bbb"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	results, err := GetFiles(context.Background(), "file://"+td, WithLogger(log.New(os.Stderr, "", 0)))
+	path := filepath.ToSlash(td)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	uri := url.URL{Scheme: "file", Path: path}
+	results, err := GetFiles(context.Background(), uri.String(), WithLogger(log.New(os.Stderr, "", 0)))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -359,10 +390,10 @@ func TestGetFiles_GitInvalidUrl(t *testing.T) {
 
 func TestParseGitUrl(t *testing.T) {
 	tests := []struct {
-		name      string
-		rawUrl    string
-		wantSub   string
-		wantErr   bool
+		name    string
+		rawUrl  string
+		wantSub string
+		wantErr bool
 	}{
 		{"file path", "git-https://github.com/org/repo.git/path/to/file.yaml", "path/to/file.yaml", false},
 		{"dir path", "git-https://github.com/org/repo.git/path/to/dir", "path/to/dir", false},

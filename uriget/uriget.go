@@ -29,6 +29,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -111,7 +112,26 @@ var defaultOptions = []Option{
 	WithTempDir(os.TempDir()),
 }
 
-const ()
+func parseURI(rawURI string) (*url.URL, error) {
+	if runtime.GOOS != "windows" {
+		return url.Parse(rawURI)
+	}
+	// A drive letter is part of the path, not a URL scheme.
+	if filepath.IsAbs(rawURI) && !strings.Contains(rawURI, "://") {
+		return &url.URL{Path: rawURI}, nil
+	}
+	u, err := url.Parse(rawURI)
+	if err != nil {
+		return nil, err
+	}
+	// A file:///C:/... URL includes a leading slash that Windows paths do not.
+	if u.Scheme == "file" && u.Host == "" {
+		if path, ok := strings.CutPrefix(u.Path, "/"); ok && filepath.IsAbs(path) {
+			u.Path = filepath.FromSlash(path)
+		}
+	}
+	return u, nil
+}
 
 // GetFile attempts to parse and retrieve file contents from the given url/uri. The scheme is used to inform what sources
 // are supported and how the remainder of the url should be handled.
@@ -123,7 +143,7 @@ const ()
 //
 // Deprecated: Use GetFiles instead, which supports both single files and directories.
 func GetFile(ctx context.Context, rawUri string, optionFuncs ...Option) ([]byte, error) {
-	u, err := url.Parse(rawUri)
+	u, err := parseURI(rawUri)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse: %w", err)
 	}
@@ -151,7 +171,7 @@ func GetFile(ctx context.Context, rawUri string, optionFuncs ...Option) ([]byte,
 //
 // TODO: Add directory support for oci scheme.
 func GetFiles(ctx context.Context, rawUri string, optionFuncs ...Option) ([]FileContent, error) {
-	u, err := url.Parse(rawUri)
+	u, err := parseURI(rawUri)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse: %w", err)
 	}
