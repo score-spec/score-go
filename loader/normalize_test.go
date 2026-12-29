@@ -15,8 +15,8 @@
 package loader
 
 import (
-	"errors"
-	"io"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -25,12 +25,18 @@ import (
 )
 
 func TestNormalize(t *testing.T) {
+	const text = "Hello World\n"
+	textPath := filepath.Join(t.TempDir(), "test_file.txt")
+	if err := os.WriteFile(textPath, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+
 	var tests = []struct {
-		Name   string
-		Source io.Reader
-		Input  *types.Workload
-		Output *types.Workload
-		Error  error
+		Name         string
+		Input        *types.Workload
+		Output       *types.Workload
+		Error        error
+		ErrorContext string
 	}{
 		{
 			Name: "Embeds source files",
@@ -43,7 +49,7 @@ func TestNormalize(t *testing.T) {
 					"hello": types.Container{
 						Files: map[string]types.ContainerFile{
 							"/etc/hello-world/config.yaml": {
-								Source:   stringRef("./test_file.txt"),
+								Source:   stringRef(textPath),
 								Mode:     stringRef("666"),
 								NoExpand: boolRef(true),
 							},
@@ -64,7 +70,7 @@ func TestNormalize(t *testing.T) {
 						Files: map[string]types.ContainerFile{
 							"/etc/hello-world/config.yaml": {
 								Mode:     stringRef("666"),
-								Content:  stringRef("Hello World\n"),
+								Content:  stringRef(text),
 								NoExpand: boolRef(true),
 							},
 							"/etc/hello-world/binary": {
@@ -94,7 +100,8 @@ func TestNormalize(t *testing.T) {
 					},
 				},
 			},
-			Error: errors.New("embedding file './not_existing.txt' for container 'hello': open fixtures/not_existing.txt: no such file or directory"),
+			Error:        os.ErrNotExist,
+			ErrorContext: "embedding file './not_existing.txt' for container 'hello'",
 		},
 	}
 
@@ -102,7 +109,8 @@ func TestNormalize(t *testing.T) {
 		t.Run(tt.Name, func(t *testing.T) {
 			var err = Normalize(tt.Input, "./fixtures")
 			if tt.Error != nil {
-				assert.EqualError(t, err, tt.Error.Error())
+				assert.ErrorIs(t, err, tt.Error)
+				assert.ErrorContains(t, err, tt.ErrorContext)
 			} else {
 				assert.NoError(t, err)
 				assert.Equal(t, tt.Output, tt.Input)
